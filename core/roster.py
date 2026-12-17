@@ -4,11 +4,14 @@ Geyser Roster - core scheduling logic.
 No sample data, no printing: just the logic, so the same code can be reused
 later inside AWS Lambda. To try it out, see the tests/ folder.
 
-How it works (version 1, deliberately simple):
+How it works:
   - The geyser is switched on at a set time with a cold tank.
   - It heats at a steady rate, including while someone is showering.
-  - People are scheduled by who must be done earliest (earliest deadline first).
   - Nobody starts until the tank has enough hot water for their whole shower.
+  - Order: the person with the highest karma goes next, AS LONG AS that
+    doesn't make more people late than plain "earliest deadline first" would.
+    So good karma gets you an earlier slot and a hotter tank, but never at
+    the cost of someone else missing their class or bus.
   - Anyone who can't finish before their deadline is flagged LATE.
 """
 
@@ -29,6 +32,57 @@ def fmt_time(minutes):
 
 
 # ---------------------------------------------------------------------------
+# Building blocks
+# ---------------------------------------------------------------------------
+
+def _to_person(p):
+    """Accept (name, done_by, minutes) or (name, done_by, minutes, karma)."""
+    return {
+        "name": p[0],
+        "deadline": parse_time(p[1]),
+        "need": p[2],
+        "karma": p[3] if len(p) > 3 else 0,
+    }
+
+
+def _place(person, now, level, tank, rate):
+    """Put one person in at the earliest moment the tank allows.
+
+    Returns (entries, new_now, new_level).
+    """
+    entries = []
+    need = person["need"]
+
+    # Wait for the tank to have enough hot water for the whole shower.
+    if level < need:
+        wait = math.ceil((need - level) / rate - 1e-9)
+        entries.append({"type": "heat", "start": now, "minutes": wait})
+        now += wait
+        level = min(tank, level + wait * rate)
+
+    start, end = now, now + need
+    # Shower uses 1 minute of hot water per minute; the geyser keeps heating.
+    level = min(tank, level - need + need * rate)
+
+    entries.append({
+        "type": "shower", "name": person["name"], "start": start, "end": end,
+        "need": need, "deadline": person["deadline"], "karma": person["karma"],
+        "status": "OK" if end <= person["deadline"] else "LATE",
+        "tank_after": level,
+    })
+    return entries, end, level
+
+
+def _late_count_edf(people, now, level, tank, rate):
+    """How many people end up late if we just go earliest-deadline-first."""
+    late = 0
+    for p in sorted(people, key=lambda p: (p["deadline"], p["need"])):
+        entries, now, level = _place(p, now, level, tank, rate)
+        late += entries[-1]["status"] == "LATE"
+    return late
+
+
+# ---------------------------------------------------------------------------
 # The scheduler
 # ---------------------------------------------------------------------------
 
@@ -36,7 +90,7 @@ def build_roster(geyser, people):
     """Return a list of roster entries, in time order.
 
     geyser: {"switch_on": "06:00", "tank_minutes": 20, "full_heat_minutes": 30}
-    people: [(name, must_be_done_by "HH:MM", shower_minutes), ...]
+    people: [(name, must_be_done_by "HH:MM", shower_minutes[, karma]), ...]
 
     Each entry is a dict with "type" either "heat" (waiting for the tank)
     or "shower" (someone's slot). Shower entries have a "status" of
@@ -47,38 +101,36 @@ def build_roster(geyser, people):
     now = parse_time(geyser["switch_on"])
     level = 0.0                                  # hot water in the tank, in minutes
 
-    # Earliest deadline first; if tied, shorter shower first.
-    queue = sorted(people, key=lambda p: (parse_time(p[1]), p[2]))
+    persons = [_to_person(p) for p in people]
+    waiting = [p for p in persons if p["need"] <= tank]
+    too_long = [p for p in persons if p["need"] > tank]
 
     roster = []
-    for name, done_by, need in queue:
-        deadline = parse_time(done_by)
+    while waiting:
+        # The best we can do for lateness from here, ignoring karma.
+        baseline = _late_count_edf(waiting, now, level, tank, rate)
 
-        if need > tank:
-            roster.append({
-                "type": "shower", "name": name, "start": None, "end": None,
-                "need": need, "deadline": deadline, "status": "TOO LONG",
-                "tank_after": level,
-            })
-            continue
+        # Try people from highest karma down; take the first who doesn't
+        # make things worse. (The earliest-deadline person always qualifies,
+        # so this loop always picks someone.)
+        candidates = sorted(waiting, key=lambda p: (-p["karma"], p["deadline"], p["need"]))
+        for cand in candidates:
+            entries, new_now, new_level = _place(cand, now, level, tank, rate)
+            rest = [p for p in waiting if p is not cand]
+            late = (entries[-1]["status"] == "LATE") + \
+                _late_count_edf(rest, new_now, new_level, tank, rate)
+            if late <= baseline:
+                break
 
-        # Wait for the tank to have enough hot water for the whole shower.
-        if level < need:
-            wait = math.ceil((need - level) / rate - 1e-9)
-            roster.append({"type": "heat", "start": now, "minutes": wait})
-            now += wait
-            level = min(tank, level + wait * rate)
+        roster.extend(entries)
+        now, level = new_now, new_level
+        waiting = [p for p in waiting if p is not cand]
 
-        start, end = now, now + need
-        # Shower uses 1 minute of hot water per minute; the geyser keeps heating.
-        level = min(tank, level - need + need * rate)
-        now = end
-
+    for p in too_long:
         roster.append({
-            "type": "shower", "name": name, "start": start, "end": end,
-            "need": need, "deadline": deadline,
-            "status": "OK" if end <= deadline else "LATE",
-            "tank_after": level,
+            "type": "shower", "name": p["name"], "start": None, "end": None,
+            "need": p["need"], "deadline": p["deadline"], "karma": p["karma"],
+            "status": "TOO LONG", "tank_after": level,
         })
 
     return roster
