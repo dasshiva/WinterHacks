@@ -152,21 +152,25 @@ class TestPlanAndRoster(ApiTest):
 
 
 class TestTapsAndClose(ApiTest):
-    def test_taps_turn_into_minutes_and_karma(self):
+    def test_taps_are_saved_on_the_roster(self):
+        code = self.group_with("Priya", "Rahul")
+        self.plan(code)
+        self.tap(code, "Priya", "in", "06:10")
+        self.tap(code, "Priya", "done", "06:20")
+        _, roster = call("GET", f"/groups/{code}/roster", query={"date": DAY})
+        self.assertEqual(roster["taps"]["Priya"], {"in": "06:10", "done": "06:20"})
+
+    def test_manual_close_turns_taps_into_minutes_and_karma(self):
         code = self.group_with("Priya", "Rahul")
         self.plan(code)
         self.tap(code, "Priya", "in", "06:10")
         self.tap(code, "Priya", "done", "06:20")   # 10 min of 15 -> +5
-        self.tap(code, "Rahul", "in", "06:30")
-        self.tap(code, "Rahul", "done", "06:48")   # 18 min of 15 -> -6
-
-        _, roster = call("GET", f"/groups/{code}/roster", query={"date": DAY})
-        self.assertEqual(roster["taps"]["Priya"], {"in": "06:10", "done": "06:20"})
+        self.tap(code, "Rahul", "in", "06:30")     # Rahul never taps done
 
         status, closed = call("POST", f"/groups/{code}/close", {"date": DAY})
         self.assertEqual(status, 200)
-        self.assertEqual(closed["actuals"], {"Priya": 10, "Rahul": 18})
-        self.assertEqual(closed["karma"], {"Priya": 5, "Rahul": -6})
+        self.assertEqual(closed["actuals"], {"Priya": 10})
+        self.assertEqual(closed["karma"], {"Priya": 5, "Rahul": 0})
 
     def test_no_taps_means_skipped_and_karma_fades(self):
         code = self.group_with("Priya")
@@ -201,6 +205,57 @@ class TestTapsAndClose(ApiTest):
         self.assertEqual(self.tap(code, "Priya", "in", "06:10")[0], 409)
 
 
+class TestAutomaticClose(ApiTest):
+    def karma(self, code):
+        _, group = call("GET", f"/groups/{code}")
+        return {m["name"]: m["karma"] for m in group["members"]}
+
+    def test_last_done_closes_the_morning(self):
+        code = self.group_with("Priya", "Rahul")
+        self.plan(code)
+        self.tap(code, "Priya", "in", "06:10")
+        _, first = self.tap(code, "Priya", "done", "06:20")    # 10 min of 15 -> +5
+        self.assertFalse(first["morningClosed"])               # Rahul still to go
+        self.tap(code, "Rahul", "in", "06:30")
+        _, last = self.tap(code, "Rahul", "done", "06:48")     # 18 min of 15 -> -6
+        self.assertTrue(last["morningClosed"])
+
+        _, roster = call("GET", f"/groups/{code}/roster", query={"date": DAY})
+        self.assertTrue(roster["closed"])
+        self.assertEqual(self.karma(code), {"Priya": 5, "Rahul": -6})
+        # Nothing left to close by hand.
+        self.assertEqual(call("POST", f"/groups/{code}/close", {"date": DAY})[0], 409)
+
+    def test_morning_stays_open_while_someone_is_still_showering(self):
+        code = self.group_with("Priya", "Rahul")
+        self.plan(code)
+        self.tap(code, "Priya", "in", "06:10")
+        self.tap(code, "Priya", "done", "06:20")
+        self.tap(code, "Rahul", "in", "06:30")
+        _, roster = call("GET", f"/groups/{code}/roster", query={"date": DAY})
+        self.assertFalse(roster["closed"])
+
+    def test_planning_tomorrow_closes_a_forgotten_morning(self):
+        code = self.group_with("Priya", "Rahul")
+        self.plan(code, date="2026-12-21")
+        self.tap(code, "Priya", "in", "06:10", date="2026-12-21")
+        self.tap(code, "Priya", "done", "06:20", date="2026-12-21")
+        # Rahul forgot to tap at all, so the 21st is still open...
+        self.plan(code, date="2026-12-22")
+        # ...until the 22nd is planned: Priya's shower counts, Rahul skipped.
+        _, old = call("GET", f"/groups/{code}/roster", query={"date": "2026-12-21"})
+        self.assertTrue(old["closed"])
+        self.assertEqual(self.karma(code), {"Priya": 5, "Rahul": 0})
+        self.assertEqual(len(handler.store.showers[handler.store.members[code][0]["memberId"]]), 1)
+
+    def test_replanning_today_does_not_close_today(self):
+        code = self.group_with("Priya")
+        self.plan(code)
+        self.plan(code, temp=4)
+        _, roster = call("GET", f"/groups/{code}/roster", query={"date": DAY})
+        self.assertFalse(roster["closed"])
+
+
 class TestFullWeekThroughTheApi(ApiTest):
     def test_model_takes_over_after_seven_days(self):
         code = self.group_with("Priya", "Rahul")
@@ -212,7 +267,7 @@ class TestFullWeekThroughTheApi(ApiTest):
             self.tap(code, "Priya", "done", "06:18", date=date)   # always 8 min
             self.tap(code, "Rahul", "in", "06:30", date=date)
             self.tap(code, "Rahul", "done", "06:50", date=date)   # always 20 min
-            call("POST", f"/groups/{code}/close", {"date": date})
+            # (no close call needed: the last "done" closes each morning)
 
         _, day8 = self.plan(code, date="2026-12-21")
         self.assertEqual(day8["allotted"]["Priya"], {"minutes": 8, "source": "model"})

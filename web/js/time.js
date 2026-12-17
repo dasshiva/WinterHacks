@@ -1,0 +1,49 @@
+// Time helpers. Everything is in India time (IST), like the backend,
+// so the app shows the right thing even if the phone's clock zone differs.
+
+const TZ = "Asia/Kolkata";
+
+function nowParts() {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+  }).formatToParts(new Date());
+  const get = (type) => Number(parts.find((p) => p.type === type).value);
+  return { h: get("hour") % 24, m: get("minute"), s: get("second") };
+}
+
+/** Minutes since midnight, IST. */
+export function nowMinutes() {
+  const { h, m } = nowParts();
+  return h * 60 + m;
+}
+
+/** Seconds since midnight, IST. */
+export function nowSeconds() {
+  const { h, m, s } = nowParts();
+  return h * 3600 + m * 60 + s;
+}
+
+/** "06:24" -> 384 */
+export function toMinutes(hhmm) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+}
+
+/** 384 -> "06:24" */
+export function fromMinutes(total) {
+  const m = Math.max(0, Math.min(total, 23 * 60 + 59));
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/** 125 -> "2:05" (minutes:seconds) */
+export function formatDuration(totalSeconds) {
+  const s = Math.abs(Math.floor(totalSeconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** "Friday, 18 Dec" */
+export function todayLabel() {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: TZ, weekday: "long", day: "numeric", month: "short",
+  }).format(new Date());
+}

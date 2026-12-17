@@ -10,7 +10,9 @@ Routes (all request and response bodies are JSON):
   POST /groups/{code}/plan            build + save a morning's roster and nudges
   GET  /groups/{code}/roster?date=    read a saved morning
   POST /groups/{code}/roster/tap      "in" / "done" tap for one person
-  POST /groups/{code}/close           turn taps into shower minutes, update karma
+  POST /groups/{code}/close           manual close (testing only: mornings close
+                                      themselves on the last "done", or before
+                                      the next morning is planned)
 
 "date" is optional everywhere and defaults to today in India (IST).
 CORS is configured on the function URL itself, not here.
@@ -181,6 +183,16 @@ def plan(code, body):
     if existing and (existing["taps"] or existing["closed"]):
         raise HttpError(409, f"{date} has already started; it can't be re-planned")
 
+    # Wrap up any earlier morning still open (someone forgot to tap "done"),
+    # so its showers count before the model plans this one.
+    for old_date in store.open_roster_dates(code, date):
+        old = store.get_roster(code, old_date)
+        if old and not old["closed"]:
+            try:
+                _finish_morning(code, old_date, old)
+            except ValueError:
+                pass  # closed by someone else in the meantime
+
     profiles = store.load_profiles(code)
     if not profiles:
         raise HttpError(400, "This group has no members yet")
@@ -223,32 +235,63 @@ def tap(code, body):
         store.record_tap(code, date, name, action, hhmm)
     except ValueError as e:
         raise HttpError(409, str(e))
-    return 200, {"name": name, "action": action, "time": hhmm}
+
+    # Was that the last "done" of the morning? Then wrap the morning up now.
+    morning_closed = False
+    if action == "done":
+        saved = store.get_roster(code, date)
+        if not saved["closed"] and _everyone_done(saved):
+            try:
+                _finish_morning(code, date, saved)
+                morning_closed = True
+            except ValueError:
+                # Two last taps at the same moment: the other one closed it.
+                morning_closed = True
+    return 200, {"name": name, "action": action, "time": hhmm, "morningClosed": morning_closed}
 
 
-def close(code, body):
-    _group(code)
-    date = _date(body.get("date"))
-    saved = _saved_roster(code, date)
-    if saved["closed"]:
-        raise HttpError(409, f"{date} is already closed")
+def _finish_morning(code, date, saved):
+    """Close a morning: turn taps into shower minutes, save history, update karma.
 
-    # Only people who tapped both "in" and "done" count; the rest skipped today.
+    Nobody presses a button for this. It happens automatically:
+      - when the last person on the roster taps "done" (see tap), or
+      - just before the next morning is planned, for anyone who forgot (see plan).
+    """
+    # Only people who tapped both "in" and "done" count; the rest skipped.
     actuals = {}
     for name, t in saved["taps"].items():
         if "in" in t and "done" in t:
             actuals[name] = parse_time(t["done"]) - parse_time(t["in"])
 
-    try:
-        profiles = store.record_showers(code, date, saved["tempC"], saved["allotted"], actuals)
-        store.close_roster(code, date)
-    except ValueError as e:
-        raise HttpError(409, str(e))
-    return 200, {
+    profiles = store.record_showers(code, date, saved["tempC"], saved["allotted"], actuals)
+    store.close_roster(code, date)
+    return {
         "date": date,
         "actuals": actuals,
         "karma": {p["name"]: p["karma"] for p in profiles},
     }
+
+
+def _everyone_done(saved):
+    """True when everyone who has a slot has tapped both "in" and "done"."""
+    with_slot = [e["name"] for e in saved["roster"]
+                 if e["type"] == "shower" and e["status"] != "TOO LONG"]
+    return bool(with_slot) and all(
+        "in" in saved["taps"].get(n, {}) and "done" in saved["taps"].get(n, {})
+        for n in with_slot)
+
+
+def close(code, body):
+    """Manual close. The app doesn't use this any more; kept for testing."""
+    _group(code)
+    date = _date(body.get("date"))
+    saved = _saved_roster(code, date)
+    if saved["closed"]:
+        raise HttpError(409, f"{date} is already closed")
+    try:
+        return 200, _finish_morning(code, date, saved)
+    except ValueError as e:
+        raise HttpError(409, str(e))
 
 
 CODE = r"([A-Za-z0-9-]+)"   # join codes are matched case-insensitively

@@ -24,7 +24,7 @@ import uuid
 from decimal import Decimal
 
 import boto3
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
 from core.planner import record_morning
@@ -89,10 +89,16 @@ def _now():
 # Groups
 # ---------------------------------------------------------------------------
 
-def create_group(name, switch_on, tank_minutes, full_heat_minutes):
-    """Create a group with a fresh join code like GEY-K7Q2 and return the code."""
-    for _ in range(10):
-        group_id = "GEY-" + "".join(secrets.choice(JOIN_ALPHABET) for _ in range(4))
+def create_group(name, switch_on, tank_minutes, full_heat_minutes, group_id=None):
+    """Create a group and return its join code.
+
+    Normally the code is random, like GEY-K7Q2. Pass group_id to choose it
+    (e.g. "GEY-DEMO"); that raises ValueError if the code is already taken.
+    """
+    fixed = group_id is not None
+    for _ in range(1 if fixed else 10):
+        if not fixed:
+            group_id = "GEY-" + "".join(secrets.choice(JOIN_ALPHABET) for _ in range(4))
         try:
             _table("Groups").put_item(
                 Item=_to_dynamo({
@@ -106,6 +112,8 @@ def create_group(name, switch_on, tank_minutes, full_heat_minutes):
         except ClientError as e:
             if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
                 raise
+            if fixed:
+                raise ValueError(f"Group {group_id} already exists")
     raise RuntimeError("Could not find a free join code")
 
 
@@ -258,6 +266,21 @@ def record_tap(group_id, date_str, name, action, hhmm):
         if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
             raise ValueError("That morning's roster is missing or already closed")
         raise
+
+
+def open_roster_dates(group_id, before_date):
+    """Dates before `before_date` whose morning was planned but never closed, oldest first."""
+    kwargs = {
+        "KeyConditionExpression": Key("groupId").eq(group_id) & Key("date").lt(before_date),
+        "FilterExpression": Attr("closed").eq(False),
+    }
+    dates = []
+    while True:
+        page = _table("Rosters").query(**kwargs)
+        dates.extend(item["date"] for item in page["Items"])
+        if "LastEvaluatedKey" not in page:
+            return sorted(dates)
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
 
 def close_roster(group_id, date_str):

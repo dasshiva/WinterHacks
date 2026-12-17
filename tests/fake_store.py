@@ -19,8 +19,11 @@ class FakeStore:
         self._codes = (f"GEY-T{n:03d}" for n in itertools.count(1))
 
     # --- groups ---------------------------------------------------------
-    def create_group(self, name, switch_on, tank_minutes, full_heat_minutes):
-        group_id = next(self._codes)
+    def create_group(self, name, switch_on, tank_minutes, full_heat_minutes, group_id=None):
+        if group_id is None:
+            group_id = next(self._codes)
+        elif group_id in self.groups:
+            raise ValueError(f"Group {group_id} already exists")
         self.groups[group_id] = {
             "groupId": group_id, "name": name,
             "geyser": {"switch_on": switch_on, "tank_minutes": tank_minutes,
@@ -76,6 +79,10 @@ class FakeStore:
         if not r or r["closed"]:
             raise ValueError("That morning's roster is missing or already closed")
         r["taps"].setdefault(name, {})[action] = hhmm
+
+    def open_roster_dates(self, group_id, before_date):
+        return sorted(d for (g, d), r in self.rosters.items()
+                      if g == group_id and d < before_date and not r["closed"])
 
     def close_roster(self, group_id, date_str):
         r = self.rosters.get((group_id, date_str))
