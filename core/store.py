@@ -145,6 +145,13 @@ def add_member(group_id, name, done_by):
     return member_id
 
 
+def list_members(group_id):
+    """Members of a group without their history: [{memberId, name, doneBy, karma}]."""
+    return [{"memberId": m["memberId"], "name": m["name"], "doneBy": m["doneBy"],
+             "karma": float(m["karma"])}
+            for m in _query_all(_table("Members"), "groupId", group_id)]
+
+
 def load_profiles(group_id):
     """All members of a group, each with their full shower history (oldest first)."""
     profiles = []
@@ -199,24 +206,73 @@ def record_showers(group_id, date_str, temp_c, allotted, actuals):
 # Rosters
 # ---------------------------------------------------------------------------
 
-def save_roster(group_id, date_str, roster, allotted, nudges):
+def save_roster(group_id, date_str, roster, allotted, nudges, temp_c):
+    """Save (or replace) a morning's plan. Starts with no taps and not closed."""
     _table("Rosters").put_item(Item=_to_dynamo({
         "groupId": group_id, "date": date_str, "roster": roster,
-        "allotted": allotted, "nudges": nudges, "createdAt": _now(),
+        "allotted": allotted, "nudges": nudges, "tempC": temp_c,
+        "taps": {}, "closed": False, "createdAt": _now(),
     }))
 
 
 def get_roster(group_id, date_str):
-    """Return {"roster", "allotted", "nudges"} as they were saved, or None."""
+    """Return the saved morning, or None.
+
+    {"roster", "allotted": {name: (minutes, source)}, "nudges", "tempC",
+     "taps": {name: {"in": "06:12", "done": "06:20"}}, "closed": bool}
+    """
     item = _table("Rosters").get_item(Key={"groupId": group_id, "date": date_str}).get("Item")
     if not item:
         return None
     item = _from_dynamo(item)
+    taps = {}
+    for key, hhmm in item.get("taps", {}).items():
+        name, action = key.rsplit(":", 1)       # stored flat as "Rahul:in"
+        taps.setdefault(name, {})[action] = hhmm
     return {
         "roster": item["roster"],
         "allotted": {name: tuple(v) for name, v in item["allotted"].items()},
         "nudges": item["nudges"],
+        "tempC": item["tempC"],
+        "taps": taps,
+        "closed": item.get("closed", False),
     }
+
+
+def record_tap(group_id, date_str, name, action, hhmm):
+    """Store an "in" or "done" tap time on a morning's roster.
+
+    Taps are stored flat ("Rahul:in" -> "06:12") so each tap is a single
+    atomic write, even if two people tap at the same moment.
+    Raises ValueError if the roster doesn't exist or is already closed.
+    """
+    try:
+        _table("Rosters").update_item(
+            Key={"groupId": group_id, "date": date_str},
+            UpdateExpression="SET taps.#k = :t",
+            ConditionExpression="attribute_exists(groupId) AND closed = :f",
+            ExpressionAttributeNames={"#k": f"{name}:{action}"},
+            ExpressionAttributeValues={":t": hhmm, ":f": False},
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            raise ValueError("That morning's roster is missing or already closed")
+        raise
+
+
+def close_roster(group_id, date_str):
+    """Mark a morning as closed: no more taps. Raises ValueError if already closed."""
+    try:
+        _table("Rosters").update_item(
+            Key={"groupId": group_id, "date": date_str},
+            UpdateExpression="SET closed = :t",
+            ConditionExpression="attribute_exists(groupId) AND closed = :f",
+            ExpressionAttributeValues={":t": True, ":f": False},
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            raise ValueError("That morning is missing or already closed")
+        raise
 
 
 # ---------------------------------------------------------------------------

@@ -59,7 +59,7 @@ def main():
         date = today.isoformat()
         roster, allotted = plan_morning(geyser, profiles, date, TEMP_C)
         nudges = morning_nudges(geyser, profiles, allotted, date)
-        store.save_roster(group_id, date, roster, allotted, nudges)
+        store.save_roster(group_id, date, roster, allotted, nudges, TEMP_C)
 
         saved = store.get_roster(group_id, date)
         same = (saved["roster"] == roster and saved["allotted"] == allotted

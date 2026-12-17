@@ -1,0 +1,296 @@
+"""
+Geyser Roster - the Lambda function, called through a Lambda function URL.
+
+Lambda entry point:  api.handler.lambda_handler
+
+Routes (all request and response bodies are JSON):
+  POST /groups                        create a group -> {groupId}
+  GET  /groups/{code}                 group settings + members
+  POST /groups/{code}/members         join a group -> {memberId}
+  POST /groups/{code}/plan            build + save a morning's roster and nudges
+  GET  /groups/{code}/roster?date=    read a saved morning
+  POST /groups/{code}/roster/tap      "in" / "done" tap for one person
+  POST /groups/{code}/close           turn taps into shower minutes, update karma
+
+"date" is optional everywhere and defaults to today in India (IST).
+CORS is configured on the function URL itself, not here.
+"""
+
+import base64
+import datetime as dt
+import json
+import re
+import traceback
+
+from core import store
+from core.nudges import morning_nudges
+from core.planner import plan_morning
+from core.roster import fmt_time, parse_time
+
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+# ---------------------------------------------------------------------------
+# Errors and responses
+# ---------------------------------------------------------------------------
+
+class HttpError(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status, self.message = status, message
+
+
+def _response(status, body):
+    return {
+        "statusCode": status,
+        "headers": {"content-type": "application/json"},
+        "body": json.dumps(body),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Reading and checking input
+# ---------------------------------------------------------------------------
+
+def _body(event):
+    raw = event.get("body") or "{}"
+    if event.get("isBase64Encoded"):
+        raw = base64.b64decode(raw).decode()
+    try:
+        body = json.loads(raw)
+    except json.JSONDecodeError:
+        raise HttpError(400, "Body must be valid JSON")
+    if not isinstance(body, dict):
+        raise HttpError(400, "Body must be a JSON object")
+    return body
+
+
+def _need(body, field, kind):
+    """Get a required field and check its type ("str", "time", "int", "number")."""
+    if field not in body:
+        raise HttpError(400, f"Missing field: {field}")
+    value = body[field]
+    ok = {
+        "str": isinstance(value, str) and value.strip() != "",
+        "time": isinstance(value, str) and HHMM.match(value),
+        "int": isinstance(value, int) and not isinstance(value, bool) and value > 0,
+        "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+    }[kind]
+    if not ok:
+        hint = {"str": "non-empty text", "time": "HH:MM (24-hour)",
+                "int": "a whole number above 0", "number": "a number"}[kind]
+        raise HttpError(400, f"{field} must be {hint}")
+    return value.strip() if kind == "str" else value
+
+
+def _date(value):
+    if value is None:
+        return dt.datetime.now(IST).date().isoformat()
+    if not isinstance(value, str) or not DATE.match(value):
+        raise HttpError(400, "date must be YYYY-MM-DD")
+    try:
+        dt.date.fromisoformat(value)
+    except ValueError:
+        raise HttpError(400, "date is not a real date")
+    return value
+
+
+def _now_hhmm():
+    return dt.datetime.now(IST).strftime("%H:%M")
+
+
+def _group(code):
+    group = store.get_group(code)
+    if not group:
+        raise HttpError(404, f"No group with code {code}")
+    return group
+
+
+def _saved_roster(code, date):
+    saved = store.get_roster(code, date)
+    if not saved:
+        raise HttpError(404, f"No roster for {code} on {date}. Plan it first.")
+    return saved
+
+
+# ---------------------------------------------------------------------------
+# Shaping output for the app
+# ---------------------------------------------------------------------------
+
+def _roster_view(date, saved):
+    """The roster as the app wants it: readable times, allotted as objects."""
+    entries = []
+    for e in saved["roster"]:
+        e = dict(e)
+        if e.get("start") is not None:
+            e["startTime"] = fmt_time(e["start"])
+        if e.get("end") is not None:
+            e["endTime"] = fmt_time(e["end"])
+        if e["type"] == "shower":
+            e["deadlineTime"] = fmt_time(e["deadline"])
+        entries.append(e)
+    return {
+        "date": date,
+        "tempC": saved["tempC"],
+        "roster": entries,
+        "allotted": {n: {"minutes": m, "source": s} for n, (m, s) in saved["allotted"].items()},
+        "nudges": saved["nudges"],
+        "taps": saved.get("taps", {}),
+        "closed": saved.get("closed", False),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+
+def create_group(body):
+    switch_on = _need(body, "switchOn", "time")
+    tank = _need(body, "tankMinutes", "int")
+    heat = _need(body, "fullHeatMinutes", "int")
+    group_id = store.create_group(_need(body, "name", "str"), switch_on, tank, heat)
+    return 201, {"groupId": group_id}
+
+
+def get_group(code):
+    group = _group(code)
+    return 200, {**group, "members": store.list_members(code)}
+
+
+def add_member(code, body):
+    _group(code)
+    name = _need(body, "name", "str")
+    if ":" in name or len(name) > 30:
+        raise HttpError(400, "name must be at most 30 characters, without ':'")
+    done_by = _need(body, "doneBy", "time")
+    try:
+        member_id = store.add_member(code, name, done_by)
+    except ValueError as e:
+        raise HttpError(409, str(e))
+    return 201, {"memberId": member_id}
+
+
+def plan(code, body):
+    geyser = _group(code)["geyser"]
+    date = _date(body.get("date"))
+    temp_c = _need(body, "tempC", "number")
+
+    existing = store.get_roster(code, date)
+    if existing and (existing["taps"] or existing["closed"]):
+        raise HttpError(409, f"{date} has already started; it can't be re-planned")
+
+    profiles = store.load_profiles(code)
+    if not profiles:
+        raise HttpError(400, "This group has no members yet")
+    roster, allotted = plan_morning(geyser, profiles, date, temp_c)
+    nudges = morning_nudges(geyser, profiles, allotted, date)
+    store.save_roster(code, date, roster, allotted, nudges, temp_c)
+    return 200, _roster_view(date, store.get_roster(code, date))
+
+
+def get_roster(code, query):
+    _group(code)
+    date = _date(query.get("date"))
+    return 200, _roster_view(date, _saved_roster(code, date))
+
+
+def tap(code, body):
+    _group(code)
+    date = _date(body.get("date"))
+    name = _need(body, "name", "str")
+    action = body.get("action")
+    if action not in ("in", "done"):
+        raise HttpError(400, 'action must be "in" or "done"')
+    hhmm = body.get("time") or _now_hhmm()
+    if not HHMM.match(hhmm):
+        raise HttpError(400, "time must be HH:MM (24-hour)")
+
+    saved = _saved_roster(code, date)
+    if saved["closed"]:
+        raise HttpError(409, f"{date} is already closed")
+    if name not in saved["allotted"]:
+        raise HttpError(400, f"{name} isn't on the roster for {date}")
+    if action == "done":
+        started = saved["taps"].get(name, {}).get("in")
+        if not started:
+            raise HttpError(400, f'{name} has to tap "in" before "done"')
+        if parse_time(hhmm) <= parse_time(started):
+            raise HttpError(400, '"done" must be after "in"')
+
+    try:
+        store.record_tap(code, date, name, action, hhmm)
+    except ValueError as e:
+        raise HttpError(409, str(e))
+    return 200, {"name": name, "action": action, "time": hhmm}
+
+
+def close(code, body):
+    _group(code)
+    date = _date(body.get("date"))
+    saved = _saved_roster(code, date)
+    if saved["closed"]:
+        raise HttpError(409, f"{date} is already closed")
+
+    # Only people who tapped both "in" and "done" count; the rest skipped today.
+    actuals = {}
+    for name, t in saved["taps"].items():
+        if "in" in t and "done" in t:
+            actuals[name] = parse_time(t["done"]) - parse_time(t["in"])
+
+    try:
+        profiles = store.record_showers(code, date, saved["tempC"], saved["allotted"], actuals)
+        store.close_roster(code, date)
+    except ValueError as e:
+        raise HttpError(409, str(e))
+    return 200, {
+        "date": date,
+        "actuals": actuals,
+        "karma": {p["name"]: p["karma"] for p in profiles},
+    }
+
+
+CODE = r"([A-Za-z0-9-]+)"   # join codes are matched case-insensitively
+
+ROUTES = [
+    # (method, path pattern, function(code, body, query))
+    ("POST", r"^/groups$", lambda c, b, q: create_group(b)),
+    ("GET", rf"^/groups/{CODE}$", lambda c, b, q: get_group(c)),
+    ("POST", rf"^/groups/{CODE}/members$", lambda c, b, q: add_member(c, b)),
+    ("POST", rf"^/groups/{CODE}/plan$", lambda c, b, q: plan(c, b)),
+    ("GET", rf"^/groups/{CODE}/roster$", lambda c, b, q: get_roster(c, q)),
+    ("POST", rf"^/groups/{CODE}/roster/tap$", lambda c, b, q: tap(c, b)),
+    ("POST", rf"^/groups/{CODE}/close$", lambda c, b, q: close(c, b)),
+]
+
+
+# ---------------------------------------------------------------------------
+# Lambda entry point
+# ---------------------------------------------------------------------------
+
+def lambda_handler(event, context):
+    method = event.get("requestContext", {}).get("http", {}).get("method", "GET")
+    path = event.get("rawPath", "/").rstrip("/") or "/"
+    query = event.get("queryStringParameters") or {}
+
+    try:
+        path_matched = False
+        for route_method, pattern, fn in ROUTES:
+            match = re.match(pattern, path)
+            if not match:
+                continue
+            path_matched = True
+            if route_method == method:
+                body = _body(event) if method == "POST" else {}
+                code = match[1].upper() if match.groups() else None
+                status, result = fn(code, body, query)
+                return _response(status, result)
+        if path_matched:
+            raise HttpError(405, f"{method} is not allowed on {path}")
+        raise HttpError(404, f"Nothing at {path}")
+    except HttpError as e:
+        return _response(e.status, {"error": e.message})
+    except Exception:
+        traceback.print_exc()   # shows up in CloudWatch Logs
+        return _response(500, {"error": "Something went wrong on our side"})
