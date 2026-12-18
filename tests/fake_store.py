@@ -19,7 +19,8 @@ class FakeStore:
         self._codes = (f"GEY-T{n:03d}" for n in itertools.count(1))
 
     # --- groups ---------------------------------------------------------
-    def create_group(self, name, switch_on, tank_minutes, full_heat_minutes, group_id=None):
+    def create_group(self, name, switch_on, tank_minutes, full_heat_minutes, group_id=None,
+                     location=None):
         if group_id is None:
             group_id = next(self._codes)
         elif group_id in self.groups:
@@ -28,12 +29,16 @@ class FakeStore:
             "groupId": group_id, "name": name,
             "geyser": {"switch_on": switch_on, "tank_minutes": tank_minutes,
                        "full_heat_minutes": full_heat_minutes},
+            "location": location,
         }
         self.members[group_id] = []
         return group_id
 
     def get_group(self, group_id):
         return copy.deepcopy(self.groups.get(group_id))
+
+    def list_groups(self):
+        return sorted(self.groups)
 
     # --- members --------------------------------------------------------
     def add_member(self, group_id, name, done_by):

@@ -89,11 +89,13 @@ def _now():
 # Groups
 # ---------------------------------------------------------------------------
 
-def create_group(name, switch_on, tank_minutes, full_heat_minutes, group_id=None):
+def create_group(name, switch_on, tank_minutes, full_heat_minutes, group_id=None,
+                 location=None):
     """Create a group and return its join code.
 
     Normally the code is random, like GEY-K7Q2. Pass group_id to choose it
     (e.g. "GEY-DEMO"); that raises ValueError if the code is already taken.
+    location is optional: {"lat": 28.61, "lon": 77.21}, used for the weather.
     """
     fixed = group_id is not None
     for _ in range(1 if fixed else 10):
@@ -105,6 +107,7 @@ def create_group(name, switch_on, tank_minutes, full_heat_minutes, group_id=None
                     "groupId": group_id, "name": name, "switchOn": switch_on,
                     "tankMinutes": tank_minutes, "fullHeatMinutes": full_heat_minutes,
                     "createdAt": _now(),
+                    **({"location": location} if location else {}),
                 }),
                 ConditionExpression="attribute_not_exists(groupId)",  # never overwrite
             )
@@ -131,7 +134,19 @@ def get_group(group_id):
             "tank_minutes": item["tankMinutes"],
             "full_heat_minutes": item["fullHeatMinutes"],
         },
+        "location": item.get("location"),   # {"lat", "lon"} or None
     }
+
+
+def list_groups():
+    """Every group's join code (a full table scan: fine for a handful of groups)."""
+    codes, kwargs = [], {"ProjectionExpression": "groupId"}
+    while True:
+        page = _table("Groups").scan(**kwargs)
+        codes.extend(item["groupId"] for item in page["Items"])
+        if "LastEvaluatedKey" not in page:
+            return sorted(codes)
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
 
 # ---------------------------------------------------------------------------

@@ -15,6 +15,9 @@ Routes (all request and response bodies are JSON):
                                       the next morning is planned)
 
 "date" is optional everywhere and defaults to today in India (IST).
+
+Not through the URL: EventBridge Scheduler invokes the function every night
+with {"task": "plan_tomorrow"} to plan the next morning for every group.
 CORS is configured on the function URL itself, not here.
 """
 
@@ -24,7 +27,7 @@ import json
 import re
 import traceback
 
-from core import store
+from core import store, weather
 from core.nudges import morning_nudges
 from core.planner import plan_morning
 from core.roster import fmt_time, parse_time
@@ -148,11 +151,24 @@ def _roster_view(date, saved):
 # Routes
 # ---------------------------------------------------------------------------
 
+def _location(value):
+    """Optional {"lat", "lon"} for the weather forecast, rounded to about 1 km."""
+    if value is None:
+        return None
+    is_num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    if not (isinstance(value, dict) and is_num(value.get("lat")) and is_num(value.get("lon"))
+            and -90 <= value["lat"] <= 90 and -180 <= value["lon"] <= 180):
+        raise HttpError(400, "location must be {\"lat\": number, \"lon\": number}")
+    return {"lat": round(float(value["lat"]), 2), "lon": round(float(value["lon"]), 2)}
+
+
 def create_group(body):
     switch_on = _need(body, "switchOn", "time")
     tank = _need(body, "tankMinutes", "int")
     heat = _need(body, "fullHeatMinutes", "int")
-    group_id = store.create_group(_need(body, "name", "str"), switch_on, tank, heat)
+    location = _location(body.get("location"))
+    group_id = store.create_group(_need(body, "name", "str"), switch_on, tank, heat,
+                                  location=location)
     return 201, {"groupId": group_id}
 
 
@@ -309,10 +325,57 @@ ROUTES = [
 
 
 # ---------------------------------------------------------------------------
+# Nightly job (EventBridge Scheduler)
+# ---------------------------------------------------------------------------
+
+def plan_tomorrow_everywhere(event):
+    """Plan the next morning for every group. Run by EventBridge every night.
+
+    Event: {"task": "plan_tomorrow"}, optionally with "date": "YYYY-MM-DD" to
+    plan a specific day (handy for testing). Planning also wraps up any
+    earlier morning still open, so today's forgotten "done" taps get counted.
+    One group failing never stops the others.
+    """
+    date = (_date(event["date"]) if event.get("date")
+            else (dt.datetime.now(IST).date() + dt.timedelta(days=1)).isoformat())
+
+    forecasts = {}   # one weather lookup per place per run
+    results = {}
+    for code in store.list_groups():
+        try:
+            group = store.get_group(code)
+            loc = group.get("location") or {}
+            lat = loc.get("lat", weather.DEFAULT_LOCATION[0])
+            lon = loc.get("lon", weather.DEFAULT_LOCATION[1])
+            if (lat, lon) not in forecasts:
+                temp = weather.morning_temp(lat, lon, date)
+                forecasts[(lat, lon)] = ((temp, "forecast") if temp is not None
+                                         else (weather.DEFAULT_TEMP_C, "default"))
+            temp_c, source = forecasts[(lat, lon)]
+
+            _, planned = plan(code, {"date": date, "tempC": temp_c})
+            people = sum(1 for e in planned["roster"] if e["type"] == "shower")
+            results[code] = f"planned: {people} people, {temp_c}°C ({source})"
+        except HttpError as e:
+            results[code] = f"skipped: {e.message}"   # e.g. no members, already started
+        except Exception:
+            traceback.print_exc()
+            results[code] = "failed (see the traceback above)"
+
+    summary = {"task": "plan_tomorrow", "date": date, "groups": results}
+    print(json.dumps(summary))   # one readable line in CloudWatch Logs
+    return summary
+
+
+# ---------------------------------------------------------------------------
 # Lambda entry point
 # ---------------------------------------------------------------------------
 
 def lambda_handler(event, context):
+    # Called by EventBridge Scheduler, not through the function URL.
+    if "requestContext" not in event and event.get("task") == "plan_tomorrow":
+        return plan_tomorrow_everywhere(event)
+
     method = event.get("requestContext", {}).get("http", {}).get("method", "GET")
     path = event.get("rawPath", "/").rstrip("/") or "/"
     query = event.get("queryStringParameters") or {}
