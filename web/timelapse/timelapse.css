@@ -1,0 +1,121 @@
+/* Timelapse player. Sized for recording at 1920x1080, works at 1280 wide. */
+
+:root {
+  --bg: #0f1b2d;
+  --card: #17263d;
+  --card-2: #1e3150;
+  --line: #2a4166;
+  --text: #e8eef7;
+  --muted: #94a7c2;
+  --hot: #ff8a3d;
+  --cool: #6ec1ff;
+  --good: #5fd38d;
+  --bad: #ff6b6b;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.35; }
+.muted { color: var(--muted); }
+.small { font-size: 0.8rem; font-weight: 400; }
+
+#stage { max-width: 1840px; margin: 0 auto; padding: 18px 28px 24px; }
+
+/* ---- Header ---------------------------------------------------------- */
+
+.top { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; }
+h1 { margin: 0 0 6px; font-size: 1.7rem; }
+h1 .muted { font-weight: 400; font-size: 1.2rem; }
+.story { margin: 0; font-size: 1.25rem; min-height: 1.7em; max-width: 1150px; transition: opacity 0.3s; }
+
+.day-box { text-align: right; min-width: 240px; }
+.day-number { font-size: 2.4rem; font-weight: 800; line-height: 1; }
+.phase {
+  display: inline-block; margin-top: 8px; padding: 6px 12px; border-radius: 999px;
+  font-weight: 700; font-size: 0.95rem;
+}
+.phase.warmup { background: #3a3220; color: #ffd27a; border: 1px solid #ffd27a; }
+.phase.model { background: #1f3a2c; color: var(--good); border: 1px solid var(--good); }
+
+.progress { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; margin: 12px 0 14px; }
+.progress div {
+  height: 8px; border-radius: 4px; background: var(--card-2);
+  transition: background 0.3s;
+}
+.progress div.warmup.done { background: #a88b45; }
+.progress div.model.done { background: var(--good); }
+.progress div.current { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* ---- Layout ---------------------------------------------------------- */
+
+.grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; }
+h2 { margin: 0 0 10px; font-size: 1.05rem; }
+svg { display: block; width: 100%; height: auto; }
+svg text { fill: var(--muted); font-size: 14px; font-family: inherit; }
+svg .name { fill: var(--text); font-size: 16px; font-weight: 700; }
+svg .value { fill: var(--text); font-size: 15px; font-weight: 600; }
+
+/* ---- Queue ----------------------------------------------------------- */
+
+.queue { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.queue li {
+  display: grid; grid-template-columns: 34px 14px 1fr auto auto; gap: 10px; align-items: center;
+  background: var(--card-2); border-radius: 10px; padding: 6px 12px; font-size: 1.05rem;
+}
+.queue .rank { color: var(--muted); font-weight: 700; }
+.queue .dot { width: 12px; height: 12px; border-radius: 50%; }
+.queue .who { font-weight: 700; }
+.queue .who small { display: block; font-weight: 400; color: var(--muted); font-size: 0.8rem; }
+.queue .slot { font-variant-numeric: tabular-nums; text-align: right; }
+.queue .slot small { display: block; color: var(--muted); font-size: 0.75rem; }
+.queue .move { min-width: 64px; text-align: right; font-weight: 700; font-size: 0.95rem; }
+.move.up { color: var(--good); }
+.move.down { color: var(--bad); }
+.move.same { color: var(--muted); font-weight: 400; }
+
+/* ---- Explain table --------------------------------------------------- */
+
+.explain { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.explain th { text-align: right; color: var(--muted); font-weight: 500; font-size: 0.82rem; padding: 4px 6px; }
+.explain th:first-child, .explain td:first-child { text-align: left; }
+.explain td { text-align: right; padding: 6px; border-top: 1px solid var(--line); font-size: 1.02rem; }
+.explain td.pos { color: #ffb48a; }
+.explain td.neg { color: var(--cool); }
+.explain td.zero { color: var(--muted); }
+.explain td.star { outline: 2px solid var(--hot); outline-offset: -2px; border-radius: 6px; font-weight: 700; }
+.explain td.slot { font-weight: 800; }
+.explain .who { font-weight: 700; }
+.caption { margin: 10px 0 0; color: var(--muted); font-size: 0.88rem; }
+.learning { font-size: 1.05rem; margin: 0 0 8px; }
+.meter { height: 10px; background: var(--card-2); border-radius: 5px; overflow: hidden; }
+.meter div { height: 100%; background: #ffd27a; transition: width 0.4s; }
+
+/* ---- Stats and nudges ------------------------------------------------ */
+
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: center; }
+.stats .label { color: var(--muted); font-size: 0.85rem; }
+.stats .big { font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+#miss-warmup { color: #ffd27a; }
+#miss-model { color: var(--good); }
+
+.nudges { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.nudges li { background: var(--card-2); border-radius: 10px; padding: 8px 12px; font-size: 1rem; }
+.nudges li div { display: inline; }
+.nudges b { margin-right: 6px; }
+.nudges .kind { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; margin-left: 4px; }
+
+/* ---- Controls -------------------------------------------------------- */
+
+.controls {
+  position: fixed; right: 18px; bottom: 14px; display: flex; gap: 8px; align-items: center;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px;
+}
+.controls.hidden { display: none; }
+.controls button {
+  font: inherit; font-weight: 600; color: var(--text); background: var(--card-2);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer;
+}
+.controls button:hover { background: var(--line); }

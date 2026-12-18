@@ -115,3 +115,37 @@ def predict_minutes(history, date_str, temp_c):
     if days_recorded < WARMUP_DAYS:
         return DEFAULT_MINUTES, "default"
     return math.ceil(predict(train(history), date_str, temp_c)), "model"
+
+
+def explain(history, date_str, temp_c):
+    """Break a prediction into its parts, for showing how it was made.
+
+    Returns the same minutes as predict_minutes(), plus:
+      usual        the person's average shower so far
+      weekend      + or - minutes because of the day of the week
+      temperature  + or - minutes because of how cold the morning is
+      trend        + or - minutes because they've been getting faster/slower
+      raw          usual + the three effects, before the safety limits
+      limited      True if the safety limits changed the result
+    """
+    days_recorded = len({h["date"] for h in history})
+    if days_recorded < WARMUP_DAYS:
+        return {"source": "default", "minutes": DEFAULT_MINUTES, "days_recorded": days_recorded}
+
+    model = train(history)
+    x = _features(date_str, temp_c, dt.date.fromisoformat(model["first_date"]))
+    parts = [w * (xj - m) / s if s > 0 else 0.0
+             for xj, m, s, w in zip(x, model["means"], model["stds"], model["weights"])]
+    raw = model["intercept"] + sum(parts)
+    final = predict(model, date_str, temp_c)
+    return {
+        "source": "model",
+        "minutes": math.ceil(final),
+        "days_recorded": days_recorded,
+        "usual": model["intercept"],
+        "weekend": parts[0],
+        "temperature": parts[1],
+        "trend": parts[2],
+        "raw": raw,
+        "limited": abs(final - raw) > 1e-9,
+    }

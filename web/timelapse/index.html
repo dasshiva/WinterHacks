@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Geyser Roster: 10 mornings</title>
+  <link rel="icon" type="image/png" href="../icons/favicon.png">
+  <link rel="stylesheet" href="timelapse.css">
+</head>
+<body>
+  <!--
+    Timelapse of 10 simulated mornings, made from the real Geyser Roster code
+    by tests/export_timelapse.py (which writes data.js).
+    Keys: Space play/pause, Left/Right step, R restart, H hide the controls.
+    Add ?autoplay to the link to start playing on load.
+  -->
+  <main id="stage">
+    <header class="top">
+      <div>
+        <h1>Geyser Roster <span class="muted">· 10 mornings, one geyser, five people</span></h1>
+        <p id="story" class="story"></p>
+      </div>
+      <div class="day-box">
+        <div id="day-number" class="day-number"></div>
+        <div id="day-meta" class="muted"></div>
+        <div id="phase" class="phase"></div>
+      </div>
+    </header>
+
+    <div id="progress" class="progress"></div>
+
+    <section class="grid">
+      <div class="col">
+        <div class="panel">
+          <h2>This morning's roster <span class="muted small">slot outlined, actual shower filled</span></h2>
+          <div id="gantt"></div>
+        </div>
+        <div class="panel">
+          <h2>Slot given vs time taken, every day</h2>
+          <div id="chart"></div>
+        </div>
+        <div class="panel" id="nudges-panel">
+          <h2>Private nudges today <span class="muted small">each also gets a winter tip</span></h2>
+          <ul id="nudges" class="nudges"></ul>
+        </div>
+      </div>
+      <div class="col">
+        <div class="panel">
+          <h2>Queue order</h2>
+          <ol id="queue" class="queue"></ol>
+        </div>
+        <div class="panel">
+          <h2 id="explain-title">How each slot was decided</h2>
+          <div id="explain"></div>
+        </div>
+        <div class="panel stats">
+          <div><div class="label">Average miss, warm-up</div><div id="miss-warmup" class="big"></div></div>
+          <div><div class="label">Average miss, model</div><div id="miss-model" class="big"></div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="controls" class="controls">
+    <button id="prev" title="Previous day (Left)">Prev</button>
+    <button id="play" title="Play or pause (Space)">Play</button>
+    <button id="next" title="Next day (Right)">Next</button>
+    <button id="restart" title="Restart (R)">Restart</button>
+    <span class="muted small">H hides these</span>
+  </div>
+
+  <script type="module" src="timelapse.js"></script>
+</body>
+</html>

@@ -7,7 +7,7 @@ Run from the project folder:   python3 -m unittest discover tests -v
 import datetime as dt
 import unittest
 
-from core.predictor import (DEFAULT_MINUTES, MIN_MINUTES, WARMUP_DAYS,
+from core.predictor import (DEFAULT_MINUTES, MIN_MINUTES, WARMUP_DAYS, explain,
                             predict_minutes)
 
 START = dt.date(2026, 12, 14)  # a Monday
@@ -70,6 +70,28 @@ class TestModelLearns(unittest.TestCase):
         h = make_history(10, lambda i, d: max(4, 20 - 2 * i))
         minutes = predict_minutes(h, next_day(30), 8)[0]
         self.assertGreaterEqual(minutes, MIN_MINUTES)
+
+
+class TestExplain(unittest.TestCase):
+    def test_explain_matches_the_real_prediction(self):
+        h = make_history(21, lambda i, d: (20 if d.weekday() >= 5 else 10) + (15 - (i % 9)) * 0.3,
+                         temp_fn=lambda i: i % 9)
+        for day, temp in [(21, 2), (25, 8), (26, 0)]:
+            date = next_day(day)
+            e = explain(h, date, temp)
+            self.assertEqual(e["minutes"], predict_minutes(h, date, temp)[0])
+            if not e["limited"]:
+                total = e["usual"] + e["weekend"] + e["temperature"] + e["trend"]
+                self.assertAlmostEqual(total, e["raw"])
+
+    def test_explain_during_warm_up(self):
+        e = explain(make_history(3, lambda i, d: 12), next_day(3), 8)
+        self.assertEqual(e, {"source": "default", "minutes": DEFAULT_MINUTES, "days_recorded": 3})
+
+    def test_weekend_effect_is_positive_on_saturday_for_weekend_lingerers(self):
+        h = make_history(14, lambda i, d: 22 if d.weekday() >= 5 else 12)
+        self.assertGreater(explain(h, "2027-01-02", 8)["weekend"], 3)    # a Saturday
+        self.assertLess(explain(h, "2027-01-04", 8)["weekend"], 0)       # a Monday
 
 
 if __name__ == "__main__":
