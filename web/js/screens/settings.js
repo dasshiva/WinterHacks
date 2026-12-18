@@ -1,5 +1,7 @@
 import { api } from "../api.js";
-import { canPromptInstall, isInstalled, isIOS, onInstallChange, promptInstall } from "../install.js";
+import {
+  canPromptInstall, isDesktopFirefox, isInstalled, isIOS, onInstallChange, promptInstall,
+} from "../install.js";
 import { clearSession, getSession } from "../session.js";
 import { busy, errorLine, h } from "../ui.js";
 
@@ -158,6 +160,10 @@ function installCard() {
       card.replaceChildren(heading,
         h("p", { class: "muted small" }, "Adds it to your home screen so it opens like a normal app."),
         button);
+    } else if (isDesktopFirefox()) {
+      card.replaceChildren(heading,
+        h("p", { class: "muted small" },
+          "Firefox on a computer can't install apps. Open this page on your phone, or in Chrome or Edge, to install it."));
     } else if (isIOS()) {
       card.replaceChildren(heading,
         h("p", { class: "muted small" },
