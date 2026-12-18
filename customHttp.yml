@@ -1,0 +1,12 @@
+# Amplify Hosting response headers.
+#
+# Amplify's default lets browsers keep using an old copy of a file for up to a
+# year ("stale-while-revalidate") while fetching the new one in the background.
+# That meant visitors ran yesterday's JavaScript right after a deploy (and the
+# service worker never registered). "no-cache" still caches, but makes the
+# browser check with Amplify that its copy is current before using it.
+customHeaders:
+  - pattern: '**/*'
+    headers:
+      - key: 'Cache-Control'
+        value: 'no-cache'

@@ -7,7 +7,7 @@
 // API calls (the Lambda function URL, a different site) are never touched:
 // roster data must always be live.
 
-const CACHE = "geyser-roster-v2"; // bump when this file's caching rules change
+const CACHE = "geyser-roster-v3"; // bump when this file's caching rules change
 const APP_FILES = [
   "./",
   "index.html",
@@ -31,7 +31,8 @@ const APP_FILES = [
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(APP_FILES)));
+  const fresh = APP_FILES.map((file) => new Request(file, { cache: "no-cache" }));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(fresh)));
   self.skipWaiting();
 });
 
@@ -52,8 +53,10 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/groups")) return;
 
+  // cache: "no-cache" = always check with the server, never reuse a stale
+  // copy from the browser's own HTTP cache.
   event.respondWith(
-    fetch(request)
+    fetch(new Request(request.url, { cache: "no-cache" }))
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();
