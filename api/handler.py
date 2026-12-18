@@ -344,6 +344,12 @@ def plan_tomorrow_everywhere(event):
     for code in store.list_groups():
         try:
             group = store.get_group(code)
+            if not group:
+                continue   # deleted since the scan
+            # Nobody to plan for: skip before spending a weather request on it.
+            if not store.list_members(code):
+                results[code] = "skipped: This group has no members yet"
+                continue
             loc = group.get("location") or {}
             lat = loc.get("lat", weather.DEFAULT_LOCATION[0])
             lon = loc.get("lon", weather.DEFAULT_LOCATION[1])

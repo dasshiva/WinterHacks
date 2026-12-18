@@ -38,7 +38,9 @@ export const api = {
   getGroup: (code) => request("GET", g(code)),
   join: (code, name, doneBy) => request("POST", `${g(code)}/members`, { name, doneBy }),
   plan: (code, tempC) => request("POST", `${g(code)}/plan`, { tempC }),
-  roster: (code) => request("GET", `${g(code)}/roster`),
+  // date is optional ("YYYY-MM-DD"); without it the server uses today in India.
+  roster: (code, date) =>
+    request("GET", `${g(code)}/roster${date ? `?date=${encodeURIComponent(date)}` : ""}`),
   // time is optional: normally the server uses "now"; demo mode sends roster times.
   tap: (code, name, action, time) =>
     request("POST", `${g(code)}/roster/tap`, time ? { name, action, time } : { name, action }),

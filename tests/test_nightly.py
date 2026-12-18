@@ -133,6 +133,17 @@ class TestNightlyPlan(NightlyTest):
         self.assertTrue(summary["groups"][started].startswith("skipped"))
         self.assertTrue(summary["groups"][fine].startswith("planned"))
 
+    def test_empty_groups_cost_no_weather_request(self):
+        empty = self.new_group()   # no members
+        summary = self.run_nightly()
+        self.assertEqual(summary["groups"][empty], "skipped: This group has no members yet")
+        self.assertEqual(self.weather_calls, [])
+
+    def test_no_groups_at_all(self):
+        summary = self.run_nightly()
+        self.assertEqual(summary["groups"], {})
+        self.assertEqual(self.weather_calls, [])
+
     def test_running_twice_is_harmless(self):
         code = self.group_with("Priya")
         self.run_nightly()

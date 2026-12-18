@@ -32,6 +32,53 @@ export function createScreen(app, _params, go) {
   }
   choose(PRESETS[1]);
 
+  // Optional location, only for the nightly weather forecast. Rounded to
+  // about 1 km before it leaves the phone; without it the forecast is Delhi's.
+  let location = null;
+  const locationText = h("p", { class: "muted small" },
+    "Used only for the morning temperature forecast. Without it, we use Delhi's.");
+  const locationError = errorLine();
+  const locationButton = h("button", { type: "button", class: "secondary", onclick: useMyLocation },
+    "📍 Use my location");
+  const clearLocation = h("button", {
+    type: "button", class: "link", hidden: true,
+    onclick: () => {
+      location = null;
+      locationText.textContent = "Used only for the morning temperature forecast. Without it, we use Delhi's.";
+      locationButton.hidden = false;
+      clearLocation.hidden = true;
+    },
+  }, "Remove location");
+
+  function useMyLocation() {
+    locationError.clear();
+    if (!("geolocation" in navigator)) {
+      locationError.show("This browser can't share a location. The forecast will use Delhi.");
+      return;
+    }
+    locationButton.disabled = true;
+    locationButton.textContent = "Finding you…";
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const round = (n) => Math.round(n * 100) / 100;
+        location = { lat: round(pos.coords.latitude), lon: round(pos.coords.longitude) };
+        locationText.textContent = `📍 Forecast for ${location.lat}, ${location.lon} (rounded to about 1 km).`;
+        locationButton.hidden = true;
+        locationButton.disabled = false;
+        locationButton.textContent = "📍 Use my location";
+        clearLocation.hidden = false;
+      },
+      (err) => {
+        locationButton.disabled = false;
+        locationButton.textContent = "📍 Use my location";
+        locationError.show(err.code === err.PERMISSION_DENIED
+          ? "Location permission was refused. That's fine: the forecast will use Delhi."
+          : "Couldn't get your location. The forecast will use Delhi.");
+      },
+      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 600_000 },
+    );
+  }
+
   const form = h("form", {
     onsubmit: async (e) => {
       e.preventDefault();
@@ -43,6 +90,7 @@ export function createScreen(app, _params, go) {
             switchOn: switchOn.value,
             tankMinutes: Number(tank.value),
             fullHeatMinutes: Number(heat.value),
+            ...(location ? { location } : {}),
           });
           go("join", { code: groupId, created: true });
         } catch (err) {
@@ -57,6 +105,10 @@ export function createScreen(app, _params, go) {
       h("div", { class: "chips" }, chips),
     ),
     h("label", null, "Geyser switches on at", switchOn),
+    h("div", { class: "stack" },
+      h("p", { class: "muted small" }, "Where is the geyser? (optional)"),
+      locationText, locationButton, clearLocation, locationError,
+    ),
     h("details", null,
       h("summary", null, "Fine-tune"),
       h("div", { class: "stack" },

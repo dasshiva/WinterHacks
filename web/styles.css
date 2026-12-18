@@ -62,6 +62,11 @@ p { margin: 0 0 10px; }
 .hero .label { color: var(--muted); }
 .hero .headline { font-size: 1.15rem; font-weight: 600; margin-bottom: 14px; }
 
+.tomorrow { border-color: var(--cool); }
+.tomorrow .label { color: var(--cool); font-size: 0.85rem; margin-bottom: 4px; }
+.tomorrow .headline { font-size: 1.1rem; font-weight: 600; margin-bottom: 4px; }
+.tomorrow p { margin: 0; }
+
 .welcome { text-align: center; padding-top: 12vh; }
 .welcome .logo { font-size: 4rem; }
 .welcome .tagline { color: var(--muted); margin-bottom: 28px; }

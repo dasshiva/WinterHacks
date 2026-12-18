@@ -1,6 +1,8 @@
 import { api } from "../api.js";
 import { clearSession, getSession, isDemo } from "../session.js";
-import { formatDuration, fromMinutes, nowMinutes, nowSeconds, todayLabel, toMinutes } from "../time.js";
+import {
+  formatDuration, fromMinutes, nowMinutes, nowSeconds, todayLabel, tomorrowDate, toMinutes,
+} from "../time.js";
 import { busy, errorLine, h } from "../ui.js";
 
 // ?demo in the link: near-instant updates, and taps use the roster's own
@@ -38,7 +40,7 @@ export function todayScreen(app, _params, go) {
   const root = h("div", { class: "screen" });
   app.append(root);
 
-  let state = { loading: true, error: null, group: null, morning: null };
+  let state = { loading: true, error: null, group: null, morning: null, tomorrow: null };
   let lastSnapshot = null;
   let tickers = []; // small functions re-run every second (countdowns, timers)
 
@@ -48,20 +50,24 @@ export function todayScreen(app, _params, go) {
 
   async function load() {
     try {
-      const [group, morning] = await Promise.all([
+      const notPlanned = (err) => {
+        if (err.status === 404) return null; // not planned (yet)
+        throw err;
+      };
+      const [group, morning, tomorrow] = await Promise.all([
         api.getGroup(session.code),
-        api.roster(session.code).catch((err) => {
-          if (err.status === 404) return null; // not planned yet
-          throw err;
-        }),
+        api.roster(session.code).catch(notPlanned),
+        // Planned by the nightly job at 9pm; before then this is simply null.
+        api.roster(session.code, tomorrowDate()).catch(notPlanned),
       ]);
-      state = { loading: false, error: null, group, morning };
+      state = { loading: false, error: null, group, morning, tomorrow };
     } catch (err) {
       state = { ...state, loading: false, error: err };
     }
     // Only redraw when something changed, so the screen doesn't flicker
     // and anything being typed isn't wiped every 30 seconds.
-    const snapshot = JSON.stringify([state.group, state.morning, state.error && state.error.message]);
+    const snapshot = JSON.stringify(
+      [state.group, state.morning, state.tomorrow, state.error && state.error.message]);
     if (snapshot !== lastSnapshot) {
       lastSnapshot = snapshot;
       render();
@@ -117,11 +123,34 @@ export function todayScreen(app, _params, go) {
     const parts = [];
     if (state.error) parts.push(h("p", { class: "error" }, `Couldn't refresh: ${state.error.message}`));
     if (!state.morning) {
-      parts.push(planCard());
-      return parts;
+      parts.push(tomorrowCard(), planCard());
+      return parts.filter(Boolean);
     }
-    parts.push(heroCard(), timelineCard(), myCard());
-    return parts;
+    // Once today is over, tomorrow is what matters: show it first.
+    if (state.morning.closed) parts.push(tomorrowCard(), heroCard());
+    else parts.push(heroCard(), tomorrowCard());
+    parts.push(timelineCard(), myCard());
+    return parts.filter(Boolean);
+  }
+
+  // After the 9pm nightly plan: "Tomorrow your slot is 06:33 – 06:54".
+  function tomorrowCard() {
+    const t = state.tomorrow;
+    if (!t) return null;
+    const me = t.roster.find((e) => e.type === "shower" && e.name === session.name);
+    const slot = t.allotted[session.name];
+    let main;
+    if (!me) main = "You're not on tomorrow's roster: it was planned before you joined.";
+    else if (me.status === "TOO LONG") main = "Tomorrow: your usual shower is longer than a full tank.";
+    else main = `Tomorrow your slot is ${me.startTime} – ${me.endTime}`;
+
+    return h("div", { class: "card tomorrow" },
+      h("div", { class: "label" }, `🌙 Tomorrow · ${t.tempC}°C forecast`),
+      h("div", { class: "headline" }, main),
+      me && me.status !== "TOO LONG" && h("p", { class: "muted small" },
+        `${slot.minutes} min, ${slot.source === "model" ? "predicted from your recent showers" : "the first-week default"}.` +
+        (me.status === "LATE" ? ` Heads up: that runs past your ${me.deadlineTime} deadline.` : "")),
+    );
   }
 
   // Shown when nobody has planned today yet.
@@ -142,7 +171,7 @@ export function todayScreen(app, _params, go) {
     return h("div", { class: "card stack" },
       h("h2", null, "No roster yet for today"),
       h("p", { class: "muted" },
-        "Normally this happens automatically the night before. For now, anyone can plan it:"),
+        "Mornings are planned automatically at 9pm the night before. New group? Plan today now:"),
       h("label", null, "This morning's temperature (°C)", temp),
       error,
       button,

@@ -58,6 +58,9 @@ export function settingsScreen(app, _params, go) {
       h("p", { class: "muted small" },
         `Geyser on at ${g.switch_on} · ${g.tank_minutes} min of hot water per tank · ` +
         `${g.full_heat_minutes} min to heat fully`),
+      h("p", { class: "muted small" }, group.location
+        ? `🌡️ Morning forecast for ${group.location.lat}, ${group.location.lon}. Tomorrow is planned automatically at 9pm.`
+        : "🌡️ Morning forecast for Delhi (no location set). Tomorrow is planned automatically at 9pm."),
     );
   }
 
@@ -73,7 +76,8 @@ export function settingsScreen(app, _params, go) {
     );
   }
 
-  // Planning controls, until the nightly scheduler does this automatically.
+  // Manual planning: the nightly scheduler plans each morning at 9pm, but a
+  // brand-new group (or a re-plan before anyone taps in) can be done here.
   // There's no "close" button: a morning finishes by itself once everyone
   // has tapped Done (or, for anyone who forgot, when the next one is planned).
   // `morning` is today's saved roster, or null if it hasn't been planned.
@@ -115,7 +119,7 @@ export function settingsScreen(app, _params, go) {
     return card(
       h("p", { class: "muted small" }, morning
         ? "Today is planned. You can re-plan it (say, with a different temperature) until someone taps in."
-        : "Later this happens automatically the night before. For now, plan it here."),
+        : "Mornings are planned automatically at 9pm the night before. A brand-new group can plan today here."),
       h("label", null, "This morning's temperature (°C)", temp),
       plan,
       error,

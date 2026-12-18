@@ -41,6 +41,14 @@ export function formatDuration(totalSeconds) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** Tomorrow's date in India as "YYYY-MM-DD" (what the API uses). */
+export function tomorrowDate() {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date()); // 2026-12-18
+  const d = new Date(`${today}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
 /** "Friday, 18 Dec" */
 export function todayLabel() {
   return new Intl.DateTimeFormat("en-IN", {

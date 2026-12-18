@@ -64,9 +64,10 @@ self.addEventListener("fetch", (event) => {
         }
         return response;
       })
-      .catch(() =>
-        caches.match(request, { ignoreSearch: true })
-          .then((cached) => cached || caches.match("index.html")),
-      ),
+      .catch((err) => {
+        console.warn("[sw] network failed, serving cached copy of", url.pathname, String(err));
+        return caches.match(request, { ignoreSearch: true })
+          .then((cached) => cached || caches.match("index.html"));
+      }),
   );
 });
