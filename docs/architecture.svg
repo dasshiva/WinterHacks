@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 420" font-family="Lato, 'Liberation Sans', Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4a5d7a"/>
+    </marker>
+    <style>
+      .box { fill: #f4f7fb; stroke: #9fb3cf; stroke-width: 1.5; }
+      .aws { fill: #fff4ec; stroke: #ff8a3d; stroke-width: 1.8; }
+      .ext { fill: #eef8f1; stroke: #5fb37d; stroke-width: 1.5; }
+      .title { font-size: 17px; font-weight: 700; fill: #0f1b2d; }
+      .sub { font-size: 13px; fill: #4a5d7a; }
+      .label { font-size: 12.5px; fill: #4a5d7a; }
+      .line { stroke: #4a5d7a; stroke-width: 1.8; fill: none; marker-end: url(#arrow); }
+      .legend { font-size: 12.5px; fill: #4a5d7a; }
+    </style>
+  </defs>
+
+  <!-- Amplify -->
+  <rect class="aws" x="20" y="30" width="190" height="76" rx="10"/>
+  <text class="title" x="115" y="62" text-anchor="middle">AWS Amplify</text>
+  <text class="sub" x="115" y="84" text-anchor="middle">Hosting: app files, HTTPS</text>
+
+  <!-- Phone -->
+  <rect class="box" x="20" y="172" width="190" height="84" rx="10"/>
+  <text class="title" x="115" y="206" text-anchor="middle">Phone browser</text>
+  <text class="sub" x="115" y="228" text-anchor="middle">PWA, plain HTML/CSS/JS</text>
+
+  <!-- Function URL -->
+  <rect class="aws" x="262" y="172" width="180" height="84" rx="10"/>
+  <text class="title" x="352" y="206" text-anchor="middle">Function URL</text>
+  <text class="sub" x="352" y="228" text-anchor="middle">CORS: Amplify site only</text>
+
+  <!-- Lambda -->
+  <rect class="aws" x="494" y="172" width="190" height="84" rx="10"/>
+  <text class="title" x="589" y="206" text-anchor="middle">AWS Lambda</text>
+  <text class="sub" x="589" y="228" text-anchor="middle">Python 3.13, one function</text>
+
+  <!-- DynamoDB -->
+  <rect class="aws" x="736" y="172" width="164" height="84" rx="10"/>
+  <text class="title" x="818" y="206" text-anchor="middle">DynamoDB</text>
+  <text class="sub" x="818" y="228" text-anchor="middle">4 tables, on demand</text>
+
+  <!-- EventBridge -->
+  <rect class="aws" x="494" y="30" width="190" height="76" rx="10"/>
+  <text class="title" x="589" y="62" text-anchor="middle">EventBridge Scheduler</text>
+  <text class="sub" x="589" y="84" text-anchor="middle">Every night, 9pm IST</text>
+
+  <!-- Open-Meteo -->
+  <rect class="ext" x="736" y="30" width="164" height="76" rx="10"/>
+  <text class="title" x="818" y="62" text-anchor="middle">Open-Meteo</text>
+  <text class="sub" x="818" y="84" text-anchor="middle">7am temperature</text>
+
+  <!-- CloudWatch -->
+  <rect class="aws" x="494" y="318" width="190" height="76" rx="10"/>
+  <text class="title" x="589" y="350" text-anchor="middle">CloudWatch Logs</text>
+  <text class="sub" x="589" y="372" text-anchor="middle">Errors, nightly summary</text>
+
+  <!-- Arrows -->
+  <path class="line" d="M115,106 L115,170"/>
+  <text class="label" x="124" y="143">loads the app</text>
+
+  <path class="line" d="M210,214 L260,214"/>
+  <text class="label" x="214" y="204">API</text>
+
+  <path class="line" d="M442,214 L492,214"/>
+
+  <path class="line" d="M684,214 L734,214"/>
+  <text class="label" x="688" y="204">read, write</text>
+
+  <path class="line" d="M589,106 L589,170"/>
+  <text class="label" x="580" y="143" text-anchor="end">{"task": "plan_tomorrow"}</text>
+
+  <path class="line" d="M660,172 L760,108"/>
+  <text class="label" x="722" y="158">forecast</text>
+
+  <path class="line" d="M589,256 L589,316"/>
+  <text class="label" x="598" y="292">logs</text>
+
+  <!-- Legend -->
+  <rect class="aws" x="20" y="330" width="16" height="16" rx="3"/>
+  <text class="legend" x="44" y="343">AWS service</text>
+  <rect class="ext" x="20" y="358" width="16" height="16" rx="3"/>
+  <text class="legend" x="44" y="371">External service</text>
+  <rect class="box" x="160" y="330" width="16" height="16" rx="3"/>
+  <text class="legend" x="184" y="343">User's device</text>
+</svg>

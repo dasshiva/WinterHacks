@@ -1,8 +1,10 @@
 # Geyser Roster
 
-Geyser Roster plans fair hot water slots for people who share one geyser on cold winter mornings..
+Geyser Roster plans fair hot water slots for people who share one geyser on cold winter mornings.
 
 Live app: https://winterhacks-nl5yde.amplify.app
+
+Full write-up: [WRITEUP.md](WRITEUP.md). It covers the scheduling, the prediction model, the architecture and the design decisions in detail.
 
 ## The problem
 
@@ -27,15 +29,7 @@ In a hostel or a shared flat, many people need hot water at the same time before
 
 ## Architecture
 
-```
-Phone browser (HTML, CSS, JS)  ->  AWS Amplify Hosting (static files)
-        |
-        v
-Lambda function URL  ->  AWS Lambda (Python)  ->  Amazon DynamoDB (4 tables)
-                              ^       |
-EventBridge Scheduler --------+       +->  Open-Meteo (temperature forecast)
-(every night at 9pm IST)
-```
+![Architecture diagram](docs/architecture.svg)
 
 | Service | Use |
 |---|---|
@@ -56,6 +50,8 @@ The function URL only accepts browser requests from the Amplify site (CORS).
 | `web/` | The web app. It is plain HTML, CSS and JavaScript with no build step. |
 | `tests/` | Automated tests, a local server, and scripts for demos |
 | `customHttp.yml` | Amplify headers so browsers always load the latest files |
+| `WRITEUP.md`, `WRITEUP.pdf` | The full project write-up |
+| `docs/architecture.svg` | The architecture diagram |
 
 ## Running locally
 
