@@ -28,9 +28,9 @@ PORT = 8787
 LOCAL_CONFIG = b'export const API_URL = "";\n'
 
 
-def seed_demo(store):
+def seed_demo(store, switch_on=None):
     """The same GEY-DEMO group tests.seed_demo makes on AWS, but in memory."""
-    switch_on = default_switch_on()
+    switch_on = switch_on or default_switch_on()
     seed(store, switch_on, dt.datetime.now(handler.IST).date(), temp_c=6)
     return DEMO_CODE, switch_on
 
@@ -94,12 +94,13 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--demo", action="store_true", help="add a demo group with a week of history")
+    parser.add_argument("--switch-on", help="HH:MM the demo geyser switches on (default: ~10 min from now)")
     args = parser.parse_args()
 
     handler.store = FakeStore()
     print(f"Geyser Roster running locally at http://localhost:{PORT}  (Ctrl+C to stop)")
     if args.demo:
-        code, switch_on = seed_demo(handler.store)
+        code, switch_on = seed_demo(handler.store, args.switch_on)
         print(f"Demo group {code} planned, geyser on at {switch_on}. Open one window per person:")
         for name in RESIDENTS:
             print(f"  http://localhost:{PORT}/?demo&code={code}&as={name}")

@@ -15,6 +15,32 @@ const POLL_MS = DEMO ? 3_000 : 30_000;
 // timer counts real seconds from the click rather than from 06:33.
 const demoTimerStart = {};
 
+// Demo mode runs on the morning's own clock instead of the real one. It
+// starts 5 minutes before the geyser switches on, then jumps to each new
+// tap as people go in and finish, ticking in real seconds in between.
+// So the demo looks like a normal morning whatever time it is recorded.
+const DEMO_LEAD_MINUTES = 5;
+let demoClock = null; // { minutes, at } where at is Date.now() when it was set
+
+/** A clock time on the morning's own scale (past midnight stays above 24:00). */
+function onMorning(hhmm, firstStart) {
+  return firstStart + minutesBetween(fromMinutes(firstStart), hhmm);
+}
+
+/** Seconds since the morning's midnight: real time, or the demo clock. */
+function morningSeconds(m) {
+  if (!DEMO) return nowSeconds() + daysSince(m.date) * 86_400;
+  const firstStart = m.roster.length ? m.roster[0].start : 0;
+  let minutes = firstStart - DEMO_LEAD_MINUTES;
+  for (const t of Object.values(m.taps || {})) {
+    for (const hhmm of [t.in, t.done]) {
+      if (hhmm) minutes = Math.max(minutes, onMorning(hhmm, firstStart));
+    }
+  }
+  if (!demoClock || demoClock.minutes !== minutes) demoClock = { minutes, at: Date.now() };
+  return minutes * 60 + Math.floor((Date.now() - demoClock.at) / 1000);
+}
+
 /** Demo mode: a believable finish, a couple of minutes either side of the slot. */
 function demoFinish(inTime, slotMinutes) {
   const took = Math.max(1, slotMinutes + Math.floor(Math.random() * 5) - 2);
@@ -265,11 +291,11 @@ export function todayScreen(app, _params, go) {
     const big = h("div", { class: "big" });
     const label = h("div", { class: "label" });
     tickers.push(() => {
-      const days = daysSince(m.date);
-      const now = nowMinutes() + days * 24 * 60;
+      const seconds = morningSeconds(m);
+      const now = Math.floor(seconds / 60);
       if (now < me.start) {
         headline.textContent = `Your slot: ${me.startTime} – ${me.endTime}`;
-        big.textContent = countdown(me.start * 60 - (nowSeconds() + days * 86_400));
+        big.textContent = countdown(me.start * 60 - seconds);
         label.textContent = "until your turn";
       } else if (now < me.end) {
         headline.textContent = "It's your turn. Water's hot 🔥";
@@ -298,7 +324,7 @@ export function todayScreen(app, _params, go) {
   // Everyone's slots for the morning.
   function timelineCard() {
     const m = state.morning;
-    const now = nowMinutes() + daysSince(m.date) * 24 * 60;
+    const now = Math.floor(morningSeconds(m) / 60);
 
     const items = m.roster.map((e) => {
       if (e.type === "heat") {
