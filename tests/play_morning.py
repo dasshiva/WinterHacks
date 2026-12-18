@@ -11,8 +11,10 @@ Goes down today's roster in order and, for everyone NOT in --skip, taps
 seconds, but the taps carry the times from the roster, so the app shows
 realistic minutes (Priya finishes early, Rahul runs over, and so on).
 
-Leave yourself out with --skip and tap for that person in the app. Whoever
-taps the last "Done" wraps the morning up automatically, live on screen.
+Leave yourself out with --skip and tap for that person in the app. When it
+reaches that person, it waits until you tap "Done", then carries on with the
+people after them. Whoever taps the last "Done" wraps the morning up
+automatically, live on screen.
 
 The function URL is read from web/js/config.js unless you pass --url.
 """
@@ -53,6 +55,25 @@ def call(base, method, path, body=None):
         return e.code, json.loads(e.read() or b"{}")
 
 
+def wait_for_done(base, code, name):
+    """Poll until this person has tapped "done". Returns their taps, or None if the morning closed."""
+    while True:
+        time.sleep(1)
+        status, morning = call(base, "GET", f"/groups/{code}/roster")
+        if status != 200:
+            continue
+        taps = morning["taps"].get(name, {})
+        if "done" in taps:
+            return taps
+        if morning["closed"]:
+            return None
+
+
+def morning_closed(base, code):
+    status, morning = call(base, "GET", f"/groups/{code}/roster")
+    return status == 200 and morning["closed"]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", help="API URL (default: from web/js/config.js)")
@@ -81,7 +102,17 @@ def main():
         name = e["name"]
         taps = morning["taps"].get(name, {})
         if name in skip:
-            print(f"  {e['startTime']}  {name:<6} is yours, tap in the app")
+            if "done" not in taps:
+                print(f"  {e['startTime']}  {name:<6} is yours. Waiting for you to tap in the app...")
+                taps = wait_for_done(base, args.code, name)
+                if taps is None:
+                    print("\nThe morning was closed. Nothing left to play.")
+                    return
+                print(f"  {taps['done']}  {name:<6} tapped Done")
+                if morning_closed(base, args.code):
+                    print("\nThat was the last shower: the morning wrapped up automatically ✓")
+                    return
+                time.sleep(args.gap_seconds)
             continue
         if "done" in taps:
             print(f"  {e['startTime']}  {name:<6} already done")
@@ -109,8 +140,7 @@ def main():
             return
         time.sleep(args.gap_seconds)
 
-    if skip:
-        print(f"\nAll played. The morning wraps up when {', '.join(sorted(skip))} tap Done.")
+    print("\nAll played.")
 
 
 if __name__ == "__main__":
