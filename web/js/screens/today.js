@@ -1,7 +1,8 @@
 import { api } from "../api.js";
 import { clearSession, getSession, isDemo } from "../session.js";
 import {
-  formatDuration, fromMinutes, nowMinutes, nowSeconds, todayLabel, tomorrowDate, toMinutes,
+  daysSince, formatDuration, fromMinutes, minutesBetween, nowMinutes, nowSeconds, todayLabel,
+  tomorrowDate, toMinutes,
 } from "../time.js";
 import { busy, errorLine, h } from "../ui.js";
 
@@ -203,7 +204,7 @@ export function todayScreen(app, _params, go) {
 
     // Finished
     if (taps.in && taps.done) {
-      const took = toMinutes(taps.done) - toMinutes(taps.in);
+      const took = minutesBetween(taps.in, taps.done);
       const diff = allotted - took;
       return h("div", { class: "card hero" },
         h("div", { class: "label" }, "Done for today"),
@@ -231,7 +232,8 @@ export function todayScreen(app, _params, go) {
         ? (demoTimerStart[session.name] ??= nowSeconds())
         : toMinutes(taps.in) * 60;
       tickers.push(() => {
-        const left = allotted * 60 - (nowSeconds() - startSec);
+        const elapsed = (((nowSeconds() - startSec) % 86_400) + 86_400) % 86_400;
+        const left = allotted * 60 - elapsed;
         big.textContent = (left < 0 ? "+" : "") + formatDuration(left);
         big.classList.toggle("over", left < 0);
         label.textContent = left >= 0 ? `left of your ${allotted}-min slot` : `over your ${allotted}-min slot`;
@@ -243,7 +245,7 @@ export function todayScreen(app, _params, go) {
             tap(button, error, "done", demoFinish(taps.in, allotted));
             return;
           }
-          if (nowMinutes() <= toMinutes(taps.in)) {
+          if (minutesBetween(taps.in, fromMinutes(nowMinutes())) === 0) {
             error.show("Give it at least a minute 🙂");
             return;
           }
@@ -263,10 +265,11 @@ export function todayScreen(app, _params, go) {
     const big = h("div", { class: "big" });
     const label = h("div", { class: "label" });
     tickers.push(() => {
-      const now = nowMinutes();
+      const days = daysSince(m.date);
+      const now = nowMinutes() + days * 24 * 60;
       if (now < me.start) {
         headline.textContent = `Your slot: ${me.startTime} – ${me.endTime}`;
-        big.textContent = countdown(me.start * 60 - nowSeconds());
+        big.textContent = countdown(me.start * 60 - (nowSeconds() + days * 86_400));
         label.textContent = "until your turn";
       } else if (now < me.end) {
         headline.textContent = "It's your turn. Water's hot 🔥";
@@ -295,7 +298,7 @@ export function todayScreen(app, _params, go) {
   // Everyone's slots for the morning.
   function timelineCard() {
     const m = state.morning;
-    const now = nowMinutes();
+    const now = nowMinutes() + daysSince(m.date) * 24 * 60;
 
     const items = m.roster.map((e) => {
       if (e.type === "heat") {
@@ -315,7 +318,7 @@ export function todayScreen(app, _params, go) {
 
       const t = (m.taps || {})[e.name] || {};
       let badge;
-      if (t.in && t.done) badge = h("span", { class: "badge done" }, `✓ ${toMinutes(t.done) - toMinutes(t.in)} min`);
+      if (t.in && t.done) badge = h("span", { class: "badge done" }, `✓ ${minutesBetween(t.in, t.done)} min`);
       else if (t.in) badge = h("span", { class: "badge in" }, "🚿 in now");
       else if (e.status === "LATE") badge = h("span", { class: "badge late" }, "late");
       else badge = h("span", { class: "muted small" }, `${m.allotted[e.name].minutes} min`);

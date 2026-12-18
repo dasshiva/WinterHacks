@@ -29,10 +29,26 @@ export function toMinutes(hhmm) {
   return h * 60 + m;
 }
 
-/** 384 -> "06:24" */
+const DAY = 24 * 60;
+
+/** 384 -> "06:24". Past midnight wraps: 1500 -> "01:00". */
 export function fromMinutes(total) {
-  const m = Math.max(0, Math.min(total, 23 * 60 + 59));
+  const m = ((Math.round(total) % DAY) + DAY) % DAY;
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/** Minutes from one clock time to the next, across midnight if needed. */
+export function minutesBetween(from, to) {
+  return ((toMinutes(to) - toMinutes(from)) % DAY + DAY) % DAY;
+}
+
+/**
+ * Whole days from a roster's date to today in India. A morning that runs
+ * past midnight has slots past 24:00, so "now" is counted from its date.
+ */
+export function daysSince(dateStr) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
+  return Math.round((Date.parse(today) - Date.parse(dateStr)) / 86_400_000);
 }
 
 /** 125 -> "2:05" (minutes:seconds) */

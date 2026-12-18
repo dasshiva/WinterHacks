@@ -28,7 +28,14 @@ def parse_time(hhmm):
 
 
 def fmt_time(minutes):
+    """Clock time for a minute count. Past midnight wraps: 1500 -> "01:00"."""
+    minutes %= 24 * 60
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def minutes_between(start_hhmm, end_hhmm):
+    """Minutes from one clock time to the next, across midnight if needed."""
+    return (parse_time(end_hhmm) - parse_time(start_hhmm)) % (24 * 60)
 
 
 # ---------------------------------------------------------------------------
@@ -102,6 +109,11 @@ def build_roster(geyser, people):
     level = 0.0                                  # hot water in the tank, in minutes
 
     persons = [_to_person(p) for p in people]
+    # A deadline earlier than switch-on means the next day (a late night
+    # demo that runs past midnight), so count it from there.
+    for p in persons:
+        if p["deadline"] < now:
+            p["deadline"] += 24 * 60
     waiting = [p for p in persons if p["need"] <= tank]
     too_long = [p for p in persons if p["need"] > tank]
 

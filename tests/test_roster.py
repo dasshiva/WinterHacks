@@ -6,7 +6,7 @@ Run from the project folder:   python3 -m unittest discover tests -v
 
 import unittest
 
-from core.roster import build_roster, parse_time, fmt_time
+from core.roster import build_roster, parse_time, fmt_time, minutes_between
 
 GEYSER = {"switch_on": "06:00", "tank_minutes": 20, "full_heat_minutes": 30}
 
@@ -73,3 +73,19 @@ class TestRoster(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPastMidnight(unittest.TestCase):
+    """A late night demo: switch-on at 23:45, so slots run into the next day."""
+    LATE = {"switch_on": "23:45", "tank_minutes": 25, "full_heat_minutes": 30}
+
+    def test_times_wrap_after_midnight(self):
+        self.assertEqual(fmt_time(24 * 60 + 65), "01:05")
+        self.assertEqual(minutes_between("23:58", "00:10"), 12)
+        self.assertEqual(minutes_between("06:00", "06:20"), 20)
+
+    def test_deadline_after_midnight_counts_as_the_next_day(self):
+        roster = build_roster(self.LATE, [("Priya", "00:45", 8), ("Rahul", "01:50", 20)])
+        for e in showers(roster):
+            self.assertEqual(e["status"], "OK", e)
+            self.assertGreaterEqual(e["deadline"], 24 * 60)

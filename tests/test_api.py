@@ -9,6 +9,7 @@ import base64
 import datetime as dt
 import json
 import unittest
+from unittest import mock
 
 from api import handler
 from tests.fake_store import FakeStore
@@ -277,3 +278,51 @@ class TestFullWeekThroughTheApi(ApiTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPastMidnight(ApiTest):
+    """A morning that starts late at night and runs past midnight."""
+
+    def late_group(self):
+        status, body = call("POST", "/groups", {
+            "name": "Night owls", "switchOn": "23:45", "tankMinutes": 25, "fullHeatMinutes": 30})
+        code = body["groupId"]
+        call("POST", f"/groups/{code}/members", {"name": "Priya", "doneBy": "01:00"})
+        call("POST", f"/groups/{code}/members", {"name": "Rahul", "doneBy": "01:30"})
+        return code
+
+    def test_slot_times_wrap_instead_of_25_oclock(self):
+        code = self.late_group()
+        status, body = self.plan(code)
+        self.assertEqual(status, 200)
+        for e in body["roster"]:
+            self.assertRegex(e["startTime"], r"^([01]\d|2[0-3]):[0-5]\d$")
+            if e["type"] == "shower":
+                self.assertEqual(e["status"], "OK")
+
+    def test_shower_across_midnight_is_counted(self):
+        code = self.late_group()
+        self.plan(code)
+        self.assertEqual(self.tap(code, "Priya", "in", "23:58")[0], 200)
+        self.assertEqual(self.tap(code, "Priya", "done", "00:10")[0], 200)
+        self.tap(code, "Rahul", "in", "00:20")
+        status, body = self.tap(code, "Rahul", "done", "00:40")
+        self.assertTrue(body["morningClosed"])
+        history = handler.store.load_profiles(code)
+        self.assertEqual({p["name"]: p["history"][-1]["minutes"] for p in history},
+                         {"Priya": 12, "Rahul": 20})
+
+    def test_after_midnight_the_open_morning_is_still_today(self):
+        code = self.late_group()
+        self.plan(code, date="2026-12-21")
+        real_date = handler._date
+        after_midnight = lambda v: "2026-12-22" if v is None else real_date(v)
+        with mock.patch.object(handler, "_date", after_midnight):
+            status, body = call("GET", f"/groups/{code}/roster")
+            self.assertEqual((status, body["date"]), (200, "2026-12-21"))
+            status, _ = call("POST", f"/groups/{code}/roster/tap",
+                             {"name": "Priya", "action": "in", "time": "00:05"})
+            self.assertEqual(status, 200)
+            # Once it is closed, today's (missing) roster is what you get.
+            handler.store.close_roster(code, "2026-12-21")
+            self.assertEqual(call("GET", f"/groups/{code}/roster")[0], 404)

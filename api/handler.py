@@ -30,11 +30,12 @@ import traceback
 from core import store, weather
 from core.nudges import morning_nudges
 from core.planner import plan_morning
-from core.roster import fmt_time, parse_time
+from core.roster import fmt_time, minutes_between
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+MAX_SHOWER_MINUTES = 180
 
 
 # ---------------------------------------------------------------------------
@@ -218,15 +219,32 @@ def plan(code, body):
     return 200, _roster_view(date, store.get_roster(code, date))
 
 
+def _morning_date(code, value):
+    """The date asked for, or the morning happening now.
+
+    That is today's roster, or yesterday's if it is still open and today
+    has none (a morning that runs past midnight).
+    """
+    if value is not None:
+        return _date(value)
+    today = _date(None)
+    if store.get_roster(code, today) is None:
+        yesterday = (dt.date.fromisoformat(today) - dt.timedelta(days=1)).isoformat()
+        old = store.get_roster(code, yesterday)
+        if old and not old["closed"]:
+            return yesterday
+    return today
+
+
 def get_roster(code, query):
     _group(code)
-    date = _date(query.get("date"))
+    date = _morning_date(code, query.get("date"))
     return 200, _roster_view(date, _saved_roster(code, date))
 
 
 def tap(code, body):
     _group(code)
-    date = _date(body.get("date"))
+    date = _morning_date(code, body.get("date"))
     name = _need(body, "name", "str")
     action = body.get("action")
     if action not in ("in", "done"):
@@ -244,7 +262,8 @@ def tap(code, body):
         started = saved["taps"].get(name, {}).get("in")
         if not started:
             raise HttpError(400, f'{name} has to tap "in" before "done"')
-        if parse_time(hhmm) <= parse_time(started):
+        # Over 3 hours means "done" was tapped before "in", not a long shower.
+        if not 0 < minutes_between(started, hhmm) <= MAX_SHOWER_MINUTES:
             raise HttpError(400, '"done" must be after "in"')
 
     try:
@@ -277,7 +296,7 @@ def _finish_morning(code, date, saved):
     actuals = {}
     for name, t in saved["taps"].items():
         if "in" in t and "done" in t:
-            actuals[name] = parse_time(t["done"]) - parse_time(t["in"])
+            actuals[name] = minutes_between(t["in"], t["done"])
 
     profiles = store.record_showers(code, date, saved["tempC"], saved["allotted"], actuals)
     store.close_roster(code, date)

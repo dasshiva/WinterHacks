@@ -50,7 +50,7 @@ def seed(store, switch_on, today, temp_c):
 
     store.create_group(GROUP_NAME, switch_on, TANK_MINUTES, FULL_HEAT_MINUTES, group_id=DEMO_CODE)
     for name, (offset, _) in RESIDENTS.items():
-        store.add_member(DEMO_CODE, name, fmt_time(min(start + offset, 23 * 60 + 59)))
+        store.add_member(DEMO_CODE, name, fmt_time(start + offset))
     geyser = store.get_group(DEMO_CODE)["geyser"]
 
     for i in range(HISTORY_DAYS):
@@ -72,8 +72,8 @@ def default_switch_on():
     """10 minutes from now (IST), rounded up to the next 5 minutes."""
     now = dt.datetime.now(IST)
     minutes = now.hour * 60 + now.minute + 10
-    minutes = min(-(-minutes // 5) * 5, 23 * 60 - 5)
-    return fmt_time(minutes)
+    # Stay on today's date: a 23:55 start can still run past midnight.
+    return fmt_time(min(-(-minutes // 5) * 5, 23 * 60 + 55))
 
 
 def print_summary(roster, allotted, nudges, switch_on, today):
