@@ -2,6 +2,7 @@
 // Each screen is a function (app, params, go) that draws itself into `app`
 // and may return a clean-up function (to stop timers) for when we leave it.
 
+import { registerServiceWorker } from "./install.js";
 import { getSession } from "./session.js";
 import { welcomeScreen } from "./screens/welcome.js";
 import { createScreen } from "./screens/create.js";
@@ -29,4 +30,5 @@ function go(name, params = {}) {
   if (typeof result === "function") cleanup = result;
 }
 
+registerServiceWorker();
 go(getSession() ? "today" : "welcome");

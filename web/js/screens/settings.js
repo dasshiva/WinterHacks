@@ -1,4 +1,5 @@
 import { api } from "../api.js";
+import { canPromptInstall, isInstalled, isIOS, onInstallChange, promptInstall } from "../install.js";
 import { clearSession, getSession } from "../session.js";
 import { busy, errorLine, h } from "../ui.js";
 
@@ -10,6 +11,7 @@ export function settingsScreen(app, _params, go) {
   }
 
   const content = h("div", { class: "stack" }, h("p", { class: "muted" }, "Loading…"));
+  const install = installCard();
   app.append(
     h("div", { class: "screen" },
       h("div", { class: "topbar" },
@@ -127,9 +129,46 @@ export function settingsScreen(app, _params, go) {
     }),
   ])
     .then(([group, morning]) => {
-      content.replaceChildren(groupCard(group), peopleCard(group), morningCard(morning), leaveButton());
+      content.replaceChildren(
+        groupCard(group), install.card, peopleCard(group), morningCard(morning), leaveButton());
     })
     .catch((err) => {
       content.replaceChildren(h("p", { class: "error" }, err.message), leaveButton());
     });
+
+  return install.stop; // stop listening for install events when leaving Settings
+}
+
+// "Add to home screen" card. Hidden once the app is already installed.
+function installCard() {
+  const card = h("div", { class: "card stack" });
+
+  function draw() {
+    if (isInstalled()) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    const heading = h("h2", null, "Get the app");
+    if (canPromptInstall()) {
+      const button = h("button", {
+        class: "secondary",
+        onclick: async () => { await promptInstall(); draw(); },
+      }, "Install Geyser Roster");
+      card.replaceChildren(heading,
+        h("p", { class: "muted small" }, "Adds it to your home screen so it opens like a normal app."),
+        button);
+    } else if (isIOS()) {
+      card.replaceChildren(heading,
+        h("p", { class: "muted small" },
+          "On iPhone: open this page in Safari, tap the Share button, then “Add to Home Screen”."));
+    } else {
+      card.replaceChildren(heading,
+        h("p", { class: "muted small" },
+          "Use your browser's menu and choose “Install app” or “Add to Home screen”."));
+    }
+  }
+
+  draw();
+  return { card, stop: onInstallChange(draw) };
 }
